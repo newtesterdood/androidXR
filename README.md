@@ -18,7 +18,7 @@ All production ML models and datasets used by this repository are commercial-saf
 | Live Scan & Thumb Deck | Deterministic Barcode Lookup | Live-Segmented 3D Capture | Exploded 3D & Spatial Hand Grab |
 | :---: | :---: | :---: | :---: |
 | ![Mobile Scanner Home](docs/screenshots/01-scanner-mobile.png) | ![Deterministic Barcode Lookup](docs/screenshots/02-barcode-lookup.png) | ![Live-Segmented 3D Capture](docs/screenshots/03-live-segmentation-capture.png) | ![DualSense Exploded & Hand Grab](docs/screenshots/04-dualsense-hand-grab.png) |
-| Centered `3D Capture` shutter, `Start Camera`, `Barcode`, and quick tool chips in the lower thumb arc | Hardware `BarcodeDetector` + deterministic `UPCitemdb` / `OpenLibrary` / `OpenFacts` lookup + OEM manual link | Direct glowing cyan contour hugging the target object (`MagicTouch` + live hand exclusion) with compact progress strip | 13-part exploded DualSense (`CFI-ZCT1W`) with pinch-to-hold part manipulation (`Holding: Front Faceplate`) |
+| Centered `3D Capture` shutter, `Start Camera`, `Barcode`, and quick tool chips in the lower thumb arc | Hardware `BarcodeDetector` + deterministic `OpenLibrary` / `OpenFacts` / OEM lookup + manual link | Direct glowing cyan contour hugging the target object (`MagicTouch` + live hand exclusion) with compact progress strip | 13-part exploded DualSense (`CFI-ZCT1W`) with pinch-to-hold part manipulation (`Holding: Front Faceplate`) |
 
 ### Multi-Angle 360° Reconstruction, Road Pothole Detection & 3D Gallery
 
@@ -171,7 +171,7 @@ The mobile scanner is built around a **one-handed bottom thumb deck** — all pr
 1. Tap **Barcode** (bottom-right) to enable live camera scanning (uses hardware `BarcodeDetector` on Android Chrome; auto-loads Apache 2.0 ZXing-C++ WASM fallback on desktop/Safari) — or type any UPC/EAN/ISBN/URL directly into the lookup box.
 2. When a valid code is decoded (Mod-10 GTIN check digits are verified automatically):
    - Checks your **local catalog** first for an exact barcode match.
-   - Queries **OpenLibrary** (`978`/`979` ISBNs), **UPCitemdb**, **Open Products Facts**, **Open Food Facts**, or **GS1 Digital Link / QR URLs** in parallel and caches results in `server/catalog/barcode_cache.json`.
+   - Queries **OpenLibrary** (`978`/`979` ISBNs), **Open Products Facts**, **Open Food Facts**, the local **OEM Registry**, or **GS1 Digital Link / QR URLs** in parallel and caches results in `server/catalog/barcode_cache.json`.
 3. From the verified product card, tap:
    - **Open 3D Model / Explode DualSense 3D** (when a matching 3D asset exists)
    - **Capture 3D as Product** (pre-fills the exact product name, brand, model, and barcode into 3D Capture)
@@ -283,7 +283,7 @@ androidXR/
 │   ├── video_pipeline.py                 # 12 fps lucky-frame decode, u2netp + hand filter, corrosion & RF-DETR road analysis
 │   ├── relief_builder.py                 # glTF 2.0 .glb builder (Depth Anything V2 ONNX + TripoSR/RECON_3D_CMD dispatch)
 │   ├── triposr_worker.py                 # Isolated MIT TripoSR CPU worker for closed 360° .glb meshes
-│   └── barcode_lookup.py                 # Deterministic GTIN checksum, UPCitemdb, OpenLibrary, OpenFacts & QR resolver
+│   └── barcode_lookup.py                 # Deterministic GTIN checksum, OpenLibrary, OpenFacts, OEM & QR resolver
 ├── DecompositionVision/
 │   └── dualsense-preview/                # Procedural 13-part PS5 DualSense CFI-ZCT1W exploded Three.js model
 ├── references/                           # Android XR SDK, gestures, face mesh & Apache-2.0 edge ML guides

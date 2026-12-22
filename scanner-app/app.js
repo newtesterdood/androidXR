@@ -4032,7 +4032,6 @@ function renderBarcodeResult(res) {
   ui.barcodeBody.classList.remove('hidden');
 
   const sourceLabels = {
-    upcitemdb: 'UPCitemdb Verified',
     openlibrary: 'OpenLibrary ISBN',
     openproductsfacts: 'Open Products Facts',
     openfoodfacts: 'Open Food Facts',

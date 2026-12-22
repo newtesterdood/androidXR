@@ -67,32 +67,6 @@ def _http_get_json(url: str, timeout: float = 5.0) -> dict[str, Any] | None:
         return None
 
 
-def _lookup_upcitemdb(code: str) -> dict[str, Any] | None:
-    data = _http_get_json(f"https://api.upcitemdb.com/prod/trial/lookup?upc={urllib.parse.quote(code)}")
-    if not data:
-        return None
-    items = data.get("items") or []
-    if not items:
-        return None
-    it = items[0]
-    title = (it.get("title") or "").strip()
-    if not title:
-        return None
-    images = [u for u in (it.get("images") or []) if isinstance(u, str) and u.startswith("http")]
-    return {
-        "found": True,
-        "source": "upcitemdb",
-        "title": title,
-        "brand": (it.get("brand") or "").strip() or None,
-        "model": (it.get("model") or it.get("mpn") or "").strip() or None,
-        "category": (it.get("category") or "").strip() or None,
-        "description": (it.get("description") or "").strip()[:280] or None,
-        "imageUrl": images[0] if images else None,
-        "upc": it.get("upc") or None,
-        "ean": it.get("ean") or None,
-    }
-
-
 def _lookup_openlibrary(code: str) -> dict[str, Any] | None:
     if not (code.isdigit() and len(code) == 13 and code.startswith(("978", "979"))):
         return None
@@ -263,12 +237,11 @@ def lookup_barcode_deterministic(
         }
 
     if code.isdigit():
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             f_isbn = pool.submit(_lookup_openlibrary, code)
-            f_upc = pool.submit(_lookup_upcitemdb, code)
             f_opf = pool.submit(_lookup_openfacts, code, "world.openproductsfacts.org", "openproductsfacts")
             f_off = pool.submit(_lookup_openfacts, code, "world.openfoodfacts.org", "openfoodfacts")
-            for fut in (f_isbn, f_upc, f_opf, f_off):
+            for fut in (f_isbn, f_opf, f_off):
                 cand = fut.result()
                 if cand and cand.get("found"):
                     hit = cand
