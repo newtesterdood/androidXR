@@ -1,0 +1,27 @@
+# Python / virtualenvs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+server/.venv-ml/
+
+# Downloaded ML weights & upstream vendor clones (re-fetchable)
+server/models/*.onnx
+server/models/*.tflite
+server/models/*.task
+server/models/*.pth
+server/models/*.ckpt
+server/models/*.safetensors
+server/vendor/
+
+# Local personal captures, generated meshes & runtime caches
+server/catalog/
+
+# Nested reference repository clones
+ConditionVision/references/*/
+DecompositionVision/references/*/
+
+# OS / editor / temporary files
+.DS_Store
+*.tmp
+*.log

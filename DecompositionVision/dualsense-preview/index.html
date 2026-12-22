@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DualSense CFI-ZCT1W — Exploded AR Preview</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="scene-root" aria-label="Interactive 3D PS5 DualSense controller"></div>
+
+  <svg id="leader-svg" aria-hidden="true"></svg>
+  <div id="label-layer" aria-label="Closest 5 component labels"></div>
+
+  <header class="hud-header">
+    <div class="hud-title">
+      <span class="hud-dot"></span>
+      <span>DualSense CFI-ZCT1W — Exploded AR Preview</span>
+    </div>
+    <div class="hud-hint">Drag to rotate • Scroll to zoom • Tap label to inspect</div>
+  </header>
+
+  <div class="hud-top-actions">
+    <button id="bg-mode-btn" class="glass-btn top-pill" type="button" title="Toggle between studio dark and bright room optical see-through preview">
+      Transparent / Glass Preview
+    </button>
+  </div>
+
+  <section id="info-strip" class="info-strip hidden" aria-live="polite">
+    <div class="info-body">
+      <div id="info-kicker" class="info-kicker">COMPONENT</div>
+      <div id="info-title" class="info-title">—</div>
+      <div id="info-desc" class="info-desc">—</div>
+    </div>
+    <button id="reset-view-btn" class="glass-btn" type="button">Reset View</button>
+  </section>
+
+  <nav class="hud-dock" aria-label="Controller controls">
+    <div class="slider-wrap">
+      <label class="slider-label" for="explode-slider">Explode</label>
+      <input id="explode-slider" type="range" min="0" max="100" value="0" step="1" />
+      <span id="explode-value" class="slider-value">0%</span>
+    </div>
+
+    <div class="dock-divider"></div>
+
+    <button id="toggle-explode-btn" class="glass-btn primary" type="button">Explode</button>
+
+    <div class="dock-divider"></div>
+
+    <label class="export-check" title="Export in assembled rest pose so Filament/SceneView/SceneCore can animate nodes using userData.explodeVec">
+      <input id="export-rest-checkbox" type="checkbox" checked />
+      <span>Rest pose</span>
+    </label>
+    <button id="export-glb-btn" class="glass-btn" type="button">Export .glb</button>
+  </nav>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

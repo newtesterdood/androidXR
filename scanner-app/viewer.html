@@ -1,0 +1,1477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aura HUD Viewer — Mirrored Camera &amp; Live 3D Capture Sync</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    body {
+      background: #04070c;
+      color: #f3f9fc;
+    }
+    #mirror-wrap {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #0e1c2b 0%, #04070c 72%);
+    }
+    #mirror-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      opacity: 0.92;
+      transition: opacity 0.2s ease;
+    }
+    #mirror-img.dim { opacity: 0.12; }
+    #mirror-empty {
+      position: absolute;
+      text-align: center;
+      max-width: 420px;
+      padding: 20px 24px;
+      border-radius: 16px;
+      background: rgba(10, 17, 26, 0.84);
+      border: 1px solid rgba(148, 224, 255, 0.28);
+      backdrop-filter: blur(12px);
+    }
+    #viewer-ring-wrap {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 6;
+    }
+    #viewer-ring {
+      width: min(74vw, 390px);
+      height: min(74vw, 390px);
+      overflow: visible;
+    }
+    #viewer-readout {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      align-items: center;
+      max-width: calc(100vw - 24px);
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(10, 17, 26, 0.9);
+      border: 1px solid rgba(56, 232, 255, 0.45);
+      backdrop-filter: blur(12px);
+      font-size: 0.82rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .hud-mode-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      background: rgba(56, 232, 255, 0.14);
+      border: 1px solid rgba(56, 232, 255, 0.42);
+      color: #7eeeff;
+      white-space: nowrap;
+    }
+    .hud-mode-badge[data-profile="corrosion"] {
+      background: rgba(251, 191, 36, 0.15);
+      border-color: rgba(251, 191, 36, 0.5);
+      color: #fde68a;
+    }
+    .hud-mode-badge[data-profile="road_damage"] {
+      background: rgba(248, 113, 113, 0.16);
+      border-color: rgba(248, 113, 113, 0.5);
+      color: #fecaca;
+    }
+    #viewer-prompt {
+      position: fixed;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: rgba(10, 17, 26, 0.9);
+      border: 1px solid rgba(148, 224, 255, 0.32);
+      backdrop-filter: blur(12px);
+      font-size: 0.82rem;
+      white-space: nowrap;
+      max-width: calc(100vw - 24px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #viewer-three {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 7;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    #viewer-three.active { opacity: 1; }
+    body:has(#viewer-three.active) #mirror-empty { display: none; }
+    #viewer-three.interactive { pointer-events: auto; cursor: grab; }
+    #viewer-three.interactive:active { cursor: grabbing; }
+    #viewer-three.active.interactive {
+      background: radial-gradient(circle at 50% 50%, rgba(6, 14, 24, 0.54), rgba(3, 8, 15, 0.8));
+    }
+    #viewer-3d-banner {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 24px);
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(10, 17, 26, 0.9);
+      border: 1px solid rgba(56, 232, 255, 0.45);
+      backdrop-filter: blur(12px);
+      font-size: 0.82rem;
+      font-weight: 600;
+      pointer-events: none;
+    }
+
+    dialog.catalog-drawer {
+      position: fixed;
+      inset: 0 0 0 auto;
+      margin: 0;
+      padding: 0;
+      width: min(440px, 94vw);
+      height: 100dvh;
+      max-width: none;
+      max-height: none;
+      border: 0;
+      border-left: 1px solid rgba(56, 232, 255, 0.3);
+      background: rgba(7, 13, 21, 0.94);
+      color: #f3f9fc;
+      backdrop-filter: blur(18px);
+      box-shadow: -16px 0 48px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      opacity: 0;
+      transition-property: opacity, transform, display, overlay;
+      transition-duration: 0.26s;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+      transition-behavior: allow-discrete;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      dialog.catalog-drawer {
+        transform: translateX(100%);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      dialog.catalog-drawer {
+        transition-duration: 0.1s;
+      }
+    }
+    dialog.catalog-drawer::backdrop {
+      background-color: rgba(2, 6, 12, 0);
+      transition-property: background-color, display, overlay;
+      transition-duration: 0.26s;
+      transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+    dialog.catalog-drawer[open]:where(:not([data-closing])) {
+      display: flex;
+      flex-direction: column;
+      opacity: 1;
+      @starting-style {
+        opacity: 0;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateX(0);
+        @starting-style {
+          transform: translateX(100%);
+        }
+      }
+      &::backdrop {
+        background-color: rgba(2, 6, 12, 0.6);
+        backdrop-filter: blur(4px);
+        @starting-style {
+          background-color: rgba(2, 6, 12, 0);
+        }
+      }
+    }
+    .catalog-sheet {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+    }
+    .catalog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 16px 18px 14px;
+      border-bottom: 1px solid rgba(148, 224, 255, 0.18);
+      background: rgba(11, 20, 32, 0.9);
+      flex: 0 0 auto;
+    }
+    .catalog-head-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .catalog-head-title h2 {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #f3f9fc;
+    }
+    .catalog-head-sub {
+      font-size: 0.74rem;
+      color: #9eb6c7;
+    }
+    .catalog-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .catalog-icon-btn {
+      appearance: none;
+      border: 1px solid rgba(148, 224, 255, 0.28);
+      background: rgba(14, 25, 39, 0.9);
+      color: #f3f9fc;
+      font: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .catalog-icon-btn:hover,
+    .catalog-icon-btn:focus-visible {
+      border-color: #38e8ff;
+      color: #38e8ff;
+      outline: none;
+    }
+    .catalog-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      padding: 14px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(56, 232, 255, 0.32) transparent;
+    }
+    .catalog-empty {
+      padding: 28px 18px;
+      text-align: center;
+      border-radius: 14px;
+      border: 1px dashed rgba(148, 224, 255, 0.25);
+      background: rgba(13, 23, 36, 0.55);
+      color: #9eb6c7;
+      font-size: 0.84rem;
+      line-height: 1.5;
+    }
+    .catalog-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 13px 14px;
+      border-radius: 14px;
+      background: rgba(13, 23, 36, 0.86);
+      border: 1px solid rgba(148, 224, 255, 0.22);
+    }
+    .catalog-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .catalog-card-name {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #f3f9fc;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+    .catalog-card-time {
+      font-size: 0.7rem;
+      color: #8ba5b8;
+      margin-top: 2px;
+    }
+    .catalog-stats {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+      font-variant-numeric: tabular-nums;
+    }
+    .catalog-cov {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: rgba(56, 232, 255, 0.14);
+      border: 1px solid rgba(56, 232, 255, 0.35);
+      color: #38e8ff;
+    }
+    .catalog-cov.complete {
+      background: rgba(34, 197, 94, 0.16);
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #4ade80;
+    }
+    .catalog-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      background: rgba(148, 180, 204, 0.12);
+      border: 1px solid rgba(148, 180, 204, 0.26);
+      color: #d6e8f5;
+    }
+    .meta-pill.mode {
+      border-color: rgba(56, 232, 255, 0.34);
+      color: #8ceeff;
+    }
+    .meta-pill.profile-corrosion {
+      background: rgba(251, 191, 36, 0.12);
+      border-color: rgba(251, 191, 36, 0.4);
+      color: #fde68a;
+    }
+    .meta-pill.profile-road_damage {
+      background: rgba(248, 113, 113, 0.14);
+      border-color: rgba(248, 113, 113, 0.42);
+      color: #fecaca;
+    }
+    .severity-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .severity-badge.tone-none {
+      background: rgba(56, 232, 255, 0.16);
+      border: 1px solid rgba(56, 232, 255, 0.48);
+      color: #38e8ff;
+    }
+    .severity-badge.tone-fair {
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid rgba(34, 197, 94, 0.48);
+      color: #4ade80;
+    }
+    .severity-badge.tone-poor {
+      background: rgba(251, 191, 36, 0.18);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fbbf24;
+    }
+    .severity-badge.tone-severe {
+      background: rgba(248, 113, 113, 0.2);
+      border: 1px solid rgba(248, 113, 113, 0.6);
+      color: #f87171;
+    }
+    .catalog-analysis-note {
+      font-size: 0.74rem;
+      line-height: 1.4;
+      color: #b4cad9;
+    }
+    .catalog-overlay-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .catalog-overlay-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: #9eb6c7;
+    }
+    .catalog-overlay-link {
+      display: block;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      background: #060b12;
+    }
+    .catalog-overlay-img {
+      display: block;
+      width: 100%;
+      max-height: 170px;
+      object-fit: cover;
+    }
+    .catalog-frames-details {
+      border-top: 1px solid rgba(148, 224, 255, 0.14);
+      padding-top: 8px;
+    }
+    .catalog-frames-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      list-style: none;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #b7d2e4;
+      user-select: none;
+    }
+    .catalog-frames-summary::-webkit-details-marker {
+      display: none;
+    }
+    .catalog-frames-summary::before {
+      content: "▸";
+      display: inline-block;
+      margin-right: 6px;
+      color: #38e8ff;
+      transition: transform 0.15s ease;
+    }
+    .catalog-frames-details[open] > .catalog-frames-summary::before {
+      transform: rotate(90deg);
+    }
+    .catalog-frame-strip {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x;
+      padding: 8px 2px 4px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(56, 232, 255, 0.32) transparent;
+    }
+    .catalog-frame-thumb {
+      position: relative;
+      flex: 0 0 auto;
+      width: 74px;
+      height: 58px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(148, 224, 255, 0.26);
+      background: #08101a;
+      display: block;
+    }
+    .catalog-frame-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .catalog-frame-idx {
+      position: absolute;
+      right: 4px;
+      bottom: 3px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(4, 9, 16, 0.82);
+      color: #d9eefc;
+      font-size: 0.6rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .catalog-card-links {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 0.74rem;
+    }
+    .catalog-video-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 232, 255, 0.14);
+      border: 1px solid rgba(56, 232, 255, 0.42);
+      color: #38e8ff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.72rem;
+    }
+    .catalog-video-link:hover {
+      background: rgba(56, 232, 255, 0.24);
+    }
+    .model-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .model-pill.preview {
+      background: rgba(56, 232, 255, 0.14);
+      border: 1px solid rgba(56, 232, 255, 0.45);
+      color: #7eeeff;
+    }
+    .model-pill.building {
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fde68a;
+    }
+    .model-pill.ready,
+    .model-pill.confirmed {
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid rgba(34, 197, 94, 0.52);
+      color: #86efac;
+    }
+    .model-pill.error {
+      background: rgba(248, 113, 113, 0.18);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca;
+    }
+    .catalog-action-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .catalog-action-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid rgba(56, 232, 255, 0.45);
+      background: rgba(56, 232, 255, 0.14);
+      color: #7eeeff;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .catalog-action-btn:hover:not(:disabled) {
+      background: rgba(56, 232, 255, 0.26);
+    }
+    .catalog-action-btn.btn-view-3d {
+      background: #38e8ff;
+      border-color: #38e8ff;
+      color: #04151c;
+    }
+    .catalog-action-btn.btn-view-3d:hover:not(:disabled) {
+      background: #67f0ff;
+    }
+    .catalog-action-btn.is-ready {
+      background: rgba(34, 197, 94, 0.16);
+      border-color: rgba(34, 197, 94, 0.5);
+      color: #86efac;
+    }
+    .catalog-action-btn:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+    @media (max-width: 560px) {
+      .dock {
+        flex-wrap: wrap;
+        border-radius: 18px;
+      }
+      .top-actions {
+        gap: 6px;
+      }
+      .glass-btn {
+        padding: 7px 11px;
+        font-size: 0.74rem;
+      }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="mirror-wrap">
+    <img id="mirror-img" alt="Live phone camera mirror" class="dim" />
+    <div id="mirror-empty">
+      <p style="font-weight:700;margin-bottom:6px;">Waiting for Phone Scanner…</p>
+      <p style="font-size:0.84rem;color:#9eb6c7;line-height:1.45;">
+        Open <strong id="scanner-url">http://10.0.0.241:8080/scanner-app/</strong> on your phone and tap <strong>Start Camera</strong> to mirror the view and live % Capture ring into this Aura HUD.
+      </p>
+    </div>
+  </div>
+
+  <canvas id="viewer-three"></canvas>
+
+  <div id="viewer-ring-wrap" class="hidden">
+    <svg id="viewer-ring" viewBox="0 0 240 240" aria-hidden="true"></svg>
+  </div>
+
+  <header class="hud-top">
+    <div class="brand-pill">
+      <span class="status-dot" id="v-dot"></span>
+      <span class="brand-title">Aura HUD Viewer</span>
+      <span class="status-text" id="v-status">Connecting…</span>
+    </div>
+    <div class="top-actions">
+      <button id="v-toggle-feed" class="glass-btn" type="button">Feed: On</button>
+      <button id="v-toggle-catalog" class="glass-btn" type="button" aria-controls="catalog-drawer" aria-expanded="false">Catalog</button>
+      <button id="v-start-cap" class="glass-btn btn-primary" type="button">Start Capture</button>
+    </div>
+  </header>
+
+  <div id="viewer-readout" class="hidden">
+    <span id="v-mode-badge" class="hud-mode-badge" data-profile="general">Orbit 360°</span>
+    <span id="v-pct" style="color:#38e8ff;">0%</span>
+    <span id="v-count" style="color:#9eb6c7;">0 / 12 angles</span>
+  </div>
+  <div id="viewer-3d-banner" class="hidden">
+    <span id="v-3d-name">Scanned 3D</span>
+    <span id="v-3d-meta" class="hud-mode-badge">Preview 3D</span>
+  </div>
+  <div id="viewer-prompt" class="hidden">Orbit around object</div>
+
+  <div class="dock">
+    <button id="v-cmd-open-3d" class="glass-btn" type="button">Show DualSense 3D</button>
+    <button id="v-cmd-finish" class="glass-btn" type="button">Finish Capture</button>
+    <button id="v-cmd-reset" class="glass-btn" type="button">Reset Ring</button>
+    <button id="v-cmd-close-3d" class="glass-btn" type="button">Close 3D</button>
+  </div>
+
+  <dialog id="catalog-drawer" class="catalog-drawer" aria-labelledby="catalog-title">
+    <div class="catalog-sheet" id="catalog-sheet">
+      <div class="catalog-head">
+        <div class="catalog-head-title">
+          <h2 id="catalog-title">Captured Catalog</h2>
+          <span class="catalog-head-sub" id="catalog-meta">Loading assets…</span>
+        </div>
+        <div class="catalog-head-actions">
+          <button id="catalog-refresh" class="catalog-icon-btn" type="button">Refresh</button>
+          <button id="catalog-close" class="catalog-icon-btn" type="button" aria-label="Close catalog" autofocus>Close</button>
+        </div>
+      </div>
+      <div class="catalog-body" id="catalog-list"></div>
+    </div>
+  </dialog>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { createDualSenseModel } from '../DecompositionVision/dualsense-preview/dualsense-model.js';
+
+    const MODE_LABELS = {
+      orbit: 'Orbit 360°',
+      rotate: 'Rotate Object',
+      surface: 'Fixed / Surface',
+    };
+
+    const PROFILE_LABELS = {
+      general: 'General',
+      corrosion: 'Corrosion',
+      road_damage: 'Road / Crack',
+    };
+
+    const DEFAULT_PROMPTS = {
+      orbit: 'Orbit around object',
+      rotate: 'Rotate object slowly',
+      surface: 'Pan across surface (180°)',
+    };
+
+    const img = document.getElementById('mirror-img');
+    const empty = document.getElementById('mirror-empty');
+    const scannerUrlEl = document.getElementById('scanner-url');
+    const dot = document.getElementById('v-dot');
+    const status = document.getElementById('v-status');
+    const ringWrap = document.getElementById('viewer-ring-wrap');
+    const ringSvg = document.getElementById('viewer-ring');
+    const readout = document.getElementById('viewer-readout');
+    const modeBadgeEl = document.getElementById('v-mode-badge');
+    const pctEl = document.getElementById('v-pct');
+    const countEl = document.getElementById('v-count');
+    const promptEl = document.getElementById('viewer-prompt');
+    const canvas = document.getElementById('viewer-three');
+    const viewer3dBanner = document.getElementById('viewer-3d-banner');
+    const viewer3dName = document.getElementById('v-3d-name');
+    const viewer3dMeta = document.getElementById('v-3d-meta');
+
+    const catalogBtn = document.getElementById('v-toggle-catalog');
+    const catalogDrawer = document.getElementById('catalog-drawer');
+    const catalogSheet = document.getElementById('catalog-sheet');
+    const catalogCloseBtn = document.getElementById('catalog-close');
+    const catalogRefreshBtn = document.getElementById('catalog-refresh');
+    const catalogMetaEl = document.getElementById('catalog-meta');
+    const catalogListEl = document.getElementById('catalog-list');
+
+    if (scannerUrlEl && location.origin && location.origin !== 'null') {
+      scannerUrlEl.textContent = `${location.origin}/scanner-app/`;
+    }
+
+    let showFeed = true;
+    let ws = null;
+    let currentRingKey = '';
+    let currentTotalSectors = 12;
+
+    function formatModeProfileBadge(mode, profile) {
+      const modeLabel = MODE_LABELS[mode] || MODE_LABELS.orbit;
+      if (!profile || profile === 'general') return modeLabel;
+      const profileLabel = PROFILE_LABELS[profile] || profile;
+      return `${modeLabel} • ${profileLabel}`;
+    }
+
+    function buildRing(mode = 'orbit', totalSectors = 12) {
+      const isSurface = mode === 'surface';
+      const count = Number.isInteger(totalSectors) && totalSectors > 0 ? totalSectors : (isSurface ? 6 : 12);
+      const key = `${isSurface ? 'surface' : 'ring'}:${count}`;
+      if (key === currentRingKey) return;
+      currentRingKey = key;
+      currentTotalSectors = count;
+
+      const r = 104;
+      let html = '';
+
+      if (isSurface) {
+        const cx = 120;
+        const cy = 148;
+        const step = 180 / count;
+        const gap = 5;
+        html += `<line x1="${cx - r}" y1="${cy + 14}" x2="${cx + r}" y2="${cy + 14}" stroke="rgba(148,224,255,0.22)" stroke-width="1.5" stroke-dasharray="4 6" />`;
+        html += `<circle cx="${cx}" cy="${cy + 14}" r="3.5" fill="rgba(56,232,255,0.65)" />`;
+        for (let i = 0; i < count; i++) {
+          const a1 = ((180 + i * step + gap / 2) * Math.PI) / 180;
+          const a2 = ((180 + (i + 1) * step - gap / 2) * Math.PI) / 180;
+          const x1 = cx + r * Math.cos(a1);
+          const y1 = cy + r * Math.sin(a1);
+          const x2 = cx + r * Math.cos(a2);
+          const y2 = cy + r * Math.sin(a2);
+          html += `<path id="v-seg-${i}" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}" fill="none" stroke="rgba(148,180,204,0.28)" stroke-width="11" stroke-linecap="round" />`;
+        }
+      } else {
+        const cx = 120;
+        const cy = 120;
+        const step = 360 / count;
+        const gap = 4;
+        for (let i = 0; i < count; i++) {
+          const a1 = ((i * step - 90 + gap / 2) * Math.PI) / 180;
+          const a2 = (((i + 1) * step - 90 - gap / 2) * Math.PI) / 180;
+          const x1 = cx + r * Math.cos(a1);
+          const y1 = cy + r * Math.sin(a1);
+          const x2 = cx + r * Math.cos(a2);
+          const y2 = cy + r * Math.sin(a2);
+          html += `<path id="v-seg-${i}" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}" fill="none" stroke="rgba(148,180,204,0.28)" stroke-width="10" stroke-linecap="round" />`;
+        }
+      }
+
+      ringSvg.innerHTML = html;
+    }
+    buildRing('orbit', 12);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 50);
+    const DEFAULT_CAM_POS = [1.35, 1.05, 5.8];
+    camera.position.set(...DEFAULT_CAM_POS);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = false;
+    controls.minDistance = 1.6;
+    controls.maxDistance = 11.0;
+    controls.target.set(0, 0, 0);
+    controls.enabled = false;
+
+    scene.add(new THREE.HemisphereLight(0xdff4ff, 0x1a2636, 0.9));
+    const key = new THREE.DirectionalLight(0xffffff, 1.35);
+    key.position.set(3.2, 4.0, 4.5);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x38e8ff, 0.85);
+    rim.position.set(-3.0, 1.5, -3.5);
+    scene.add(rim);
+
+    const built = createDualSenseModel();
+    scene.add(built.root);
+    const parts = built.parts.map((obj) => ({
+      obj,
+      rest: new THREE.Vector3(...obj.userData.restPos),
+      vec: new THREE.Vector3(...obj.userData.explodeVec),
+    }));
+
+    const scannedGroup = new THREE.Group();
+    scannedGroup.visible = false;
+    scene.add(scannedGroup);
+
+    const gltfLoader = new GLTFLoader();
+    let glbLoadSeq = 0;
+    let currentGlbUrl = null;
+    let loadingGlbUrl = null;
+    let explodeCur = 0;
+    let explodeTarget = 1;
+    let overlayActive = false;
+    let phoneOverlayActive = false;
+    let localOverlayEntry = null;
+    let catalogItems = [];
+
+    function disposeObject3D(obj) {
+      obj.traverse((child) => {
+        if (!child.isMesh) return;
+        child.geometry?.dispose?.();
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) {
+          if (!m) continue;
+          for (const val of Object.values(m)) {
+            if (val && typeof val === 'object' && val.isTexture) val.dispose?.();
+          }
+          m.dispose?.();
+        }
+      });
+    }
+
+    function clearScannedGroup() {
+      while (scannedGroup.children.length > 0) {
+        const child = scannedGroup.children[0];
+        scannedGroup.remove(child);
+        disposeObject3D(child);
+      }
+      currentGlbUrl = null;
+    }
+
+    function resolveEntryGlbInfo(item) {
+      const cid = item?.id || '';
+      const previewUrl = item?.previewGlbUrl
+        || (item?.previewGlbFile && cid ? `/server/catalog/${cid}/${item.previewGlbFile}` : null);
+      const modelUrl = item?.modelGlbUrl
+        || (item?.modelGlbFile && cid ? `/server/catalog/${cid}/${item.modelGlbFile}` : null);
+      const rawStatus = String(item?.modelStatus || '').toLowerCase();
+      const isBuilding = rawStatus === 'building' || rawStatus === 'queued' || rawStatus === 'processing';
+      const isFailed = rawStatus === 'failed' || rawStatus === 'error';
+      const isReady = Boolean(modelUrl) || rawStatus === 'ready';
+      const glbUrl = modelUrl || previewUrl || null;
+      return { previewUrl, modelUrl, glbUrl, rawStatus, isBuilding, isFailed, isReady, confirmed: Boolean(item?.confirmed) };
+    }
+
+    function update3dBanner(name, metaText) {
+      if (!name) {
+        viewer3dBanner.classList.add('hidden');
+        return;
+      }
+      viewer3dName.textContent = name;
+      viewer3dMeta.textContent = metaText || '3D Overlay';
+      viewer3dBanner.classList.remove('hidden');
+    }
+
+    function loadScannedGlb(url, { preserveCamera = false } = {}) {
+      if (!url) return Promise.resolve(false);
+      if (url === currentGlbUrl || url === loadingGlbUrl) return Promise.resolve(true);
+      const seq = ++glbLoadSeq;
+      loadingGlbUrl = url;
+      return new Promise((resolve) => {
+        gltfLoader.load(
+          url,
+          (gltf) => {
+            if (seq !== glbLoadSeq) {
+              disposeObject3D(gltf.scene);
+              resolve(false);
+              return;
+            }
+            loadingGlbUrl = null;
+            clearScannedGroup();
+            const model = gltf.scene;
+            model.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(model);
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            box.getSize(size);
+            box.getCenter(center);
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const scale = maxDim > 0 && Number.isFinite(maxDim) ? 2.6 / maxDim : 1;
+            model.position.sub(center);
+            model.traverse((child) => {
+              if (child.isMesh && child.material) {
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                for (const m of mats) {
+                  if (m) m.side = THREE.DoubleSide;
+                }
+              }
+            });
+            const wrapper = new THREE.Group();
+            wrapper.add(model);
+            wrapper.scale.setScalar(scale);
+            scannedGroup.add(wrapper);
+            scannedGroup.visible = true;
+            currentGlbUrl = url;
+            if (!preserveCamera) {
+              camera.position.set(...DEFAULT_CAM_POS);
+              controls.target.set(0, 0, 0);
+              controls.update();
+            }
+            resolve(true);
+          },
+          undefined,
+          (err) => {
+            if (seq === glbLoadSeq) {
+              loadingGlbUrl = null;
+              console.warn('Viewer failed to load GLB:', url, err);
+            }
+            resolve(false);
+          }
+        );
+      });
+    }
+
+    function showLocalScannedEntry(item) {
+      const info = resolveEntryGlbInfo(item);
+      if (!info.glbUrl) return;
+      localOverlayEntry = item;
+      phoneOverlayActive = false;
+      overlayActive = true;
+      built.root.visible = false;
+      scannedGroup.visible = true;
+      controls.enabled = true;
+      canvas.classList.add('active', 'interactive');
+      camera.position.set(...DEFAULT_CAM_POS);
+      controls.target.set(0, 0, 0);
+      controls.update();
+      const badge = info.isBuilding
+        ? 'Building…'
+        : info.isReady
+          ? '3D Ready • Drag to rotate'
+          : 'Preview 3D • Drag to rotate';
+      update3dBanner(item.name || item.id || 'Scanned 3D', badge);
+      loadScannedGlb(info.glbUrl, { preserveCamera: false });
+    }
+
+    function closeViewerOverlay() {
+      glbLoadSeq++;
+      loadingGlbUrl = null;
+      localOverlayEntry = null;
+      phoneOverlayActive = false;
+      overlayActive = false;
+      controls.enabled = false;
+      canvas.classList.remove('active', 'interactive');
+      viewer3dBanner.classList.add('hidden');
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (!overlayActive) return;
+      if (built.root.visible) {
+        explodeCur += (explodeTarget - explodeCur) * 0.14;
+        for (const p of parts) p.obj.position.copy(p.rest).addScaledVector(p.vec, explodeCur);
+      }
+      if (localOverlayEntry && controls.enabled) {
+        controls.update();
+      } else {
+        camera.lookAt(0, 0, 0);
+      }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    let supportsDisplayTransition;
+    function canTransitionDisplay() {
+      if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+      if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+        return false;
+      }
+      const probe = document.createElement('div');
+      probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+      document.body.appendChild(probe);
+      getComputedStyle(probe).display;
+      probe.style.display = 'none';
+      supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+      probe.remove();
+      return supportsDisplayTransition;
+    }
+
+    function supportsTopLayerExit() {
+      return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+    }
+
+    function openCatalog() {
+      if (!catalogDrawer.open) {
+        catalogDrawer.removeAttribute('data-closing');
+        catalogDrawer.showModal();
+        catalogBtn.setAttribute('aria-expanded', 'true');
+      }
+      loadCatalog();
+    }
+
+    async function closeCatalog() {
+      if (!catalogDrawer.open || catalogDrawer.hasAttribute('data-closing')) return;
+      if (!supportsTopLayerExit()) {
+        catalogDrawer.setAttribute('data-closing', '');
+        const animations = catalogDrawer.getAnimations({ subtree: true });
+        if (animations.length > 0) {
+          await Promise.race([
+            Promise.allSettled(animations.map((a) => a.finished)),
+            new Promise((r) => setTimeout(r, 400)),
+          ]);
+        }
+        if (!catalogDrawer.hasAttribute('data-closing')) return;
+        catalogDrawer.removeAttribute('data-closing');
+      }
+      catalogDrawer.close();
+      catalogBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    catalogBtn.addEventListener('click', () => {
+      if (catalogDrawer.open) closeCatalog();
+      else openCatalog();
+    });
+    catalogCloseBtn.addEventListener('click', closeCatalog);
+    catalogRefreshBtn.addEventListener('click', () => loadCatalog());
+    catalogDrawer.addEventListener('click', (event) => {
+      if (!catalogSheet.contains(event.target)) closeCatalog();
+    });
+    catalogDrawer.addEventListener('cancel', (event) => {
+      if (event.cancelable) {
+        event.preventDefault();
+        closeCatalog();
+      }
+    });
+    catalogDrawer.addEventListener('close', () => {
+      catalogDrawer.removeAttribute('data-closing');
+      catalogBtn.setAttribute('aria-expanded', 'false');
+    });
+
+    function resolveSeverity(analysis) {
+      const gradeRaw = String(analysis.grade ?? analysis.severity ?? analysis.status ?? 'Baseline').trim() || 'Baseline';
+      const normalized = gradeRaw.toLowerCase();
+      let tone = 'none';
+      if (normalized.includes('severe') || normalized.includes('critical') || normalized.includes('high')) {
+        tone = 'severe';
+      } else if (normalized.includes('poor') || normalized.includes('moderate') || normalized.includes('warn')) {
+        tone = 'poor';
+      } else if (normalized.includes('fair') || normalized.includes('mild') || normalized.includes('low')) {
+        tone = 'fair';
+      }
+      const pctCandidate = analysis.affectedPercent ?? analysis.affected_percent ?? analysis.damagePercent ?? analysis.rustPercent;
+      const pct = typeof pctCandidate === 'number' && Number.isFinite(pctCandidate) ? pctCandidate : null;
+      const text = pct !== null ? `${gradeRaw} · ${pct.toFixed(1)}%` : gradeRaw;
+      return { tone, text };
+    }
+
+    function formatTimestamp(epochSeconds) {
+      if (typeof epochSeconds !== 'number' || !Number.isFinite(epochSeconds)) return '';
+      const ms = epochSeconds > 1e12 ? epochSeconds : epochSeconds * 1000;
+      return new Date(ms).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function renderCatalogCard(item, index) {
+      const card = el('article', 'catalog-card');
+      const mode = item.captureMode || 'orbit';
+      const profile = item.inspectionProfile || 'general';
+      const capturePercent = Number.isFinite(Number(item.capturePercent)) ? Math.round(Number(item.capturePercent)) : 0;
+      const frameUrls = Array.isArray(item.frameUrls)
+        ? item.frameUrls
+        : (Array.isArray(item.frames) && item.id ? item.frames.map((f) => `/server/catalog/${item.id}/${f}`) : []);
+      const videoUrl = item.videoUrl || item.video_url || (item.video && item.id ? `/server/catalog/${item.id}/${item.video}` : null);
+      const overlayUrl = item.overlayUrl
+        || item.analysisOverlayUrl
+        || item.analysis?.overlayUrl
+        || (item.analysis?.overlayFile && item.id ? `/server/catalog/${item.id}/${item.analysis.overlayFile}` : null);
+
+      const top = el('div', 'catalog-card-top');
+      const titleWrap = el('div');
+      titleWrap.appendChild(el('div', 'catalog-card-name', item.name || item.id || 'Untitled Capture'));
+      const ts = formatTimestamp(item.createdAt);
+      if (ts) titleWrap.appendChild(el('div', 'catalog-card-time', ts));
+
+      const stats = el('div', 'catalog-stats');
+      stats.appendChild(el('span', `catalog-cov${capturePercent >= 85 ? ' complete' : ''}`, `${capturePercent}%`));
+      top.append(titleWrap, stats);
+      card.appendChild(top);
+
+      const pills = el('div', 'catalog-pills');
+      pills.appendChild(el('span', 'meta-pill mode', MODE_LABELS[mode] || mode));
+      pills.appendChild(el('span', `meta-pill profile-${profile}`, PROFILE_LABELS[profile] || profile));
+      pills.appendChild(el('span', 'meta-pill', `${frameUrls.length} keyframes`));
+
+      const glbInfo = resolveEntryGlbInfo(item);
+      if (glbInfo.isBuilding) {
+        pills.appendChild(el('span', 'model-pill building', 'Building…'));
+      } else if (glbInfo.isFailed) {
+        pills.appendChild(el('span', 'model-pill error', '3D Failed'));
+      } else if (glbInfo.isReady) {
+        pills.appendChild(el('span', 'model-pill ready', '3D Ready'));
+      } else if (glbInfo.previewUrl) {
+        pills.appendChild(el('span', 'model-pill preview', 'Preview 3D'));
+      }
+      if (glbInfo.confirmed) {
+        pills.appendChild(el('span', 'model-pill confirmed', 'Confirmed ✓'));
+      }
+
+      if (item.analysis && typeof item.analysis === 'object') {
+        const { tone, text } = resolveSeverity(item.analysis);
+        pills.appendChild(el('span', `severity-badge tone-${tone}`, text));
+      }
+      card.appendChild(pills);
+
+      if (item.analysis?.summary) {
+        card.appendChild(el('p', 'catalog-analysis-note', String(item.analysis.summary)));
+      }
+
+      if (overlayUrl) {
+        const overlayWrap = el('div', 'catalog-overlay-wrap');
+        const labelRow = el('div', 'catalog-overlay-label');
+        labelRow.appendChild(el('span', '', 'Condition Heatmap Overlay'));
+        labelRow.appendChild(el('span', '', 'analysis_overlay.jpg'));
+        const overlayLink = el('a', 'catalog-overlay-link');
+        overlayLink.href = overlayUrl;
+        overlayLink.target = '_blank';
+        overlayLink.rel = 'noopener noreferrer';
+        const overlayImg = el('img', 'catalog-overlay-img');
+        overlayImg.src = overlayUrl;
+        overlayImg.alt = `${item.name || 'Capture'} condition analysis overlay`;
+        overlayImg.loading = 'lazy';
+        overlayLink.appendChild(overlayImg);
+        overlayWrap.append(labelRow, overlayLink);
+        card.appendChild(overlayWrap);
+      }
+
+      if (frameUrls.length > 0) {
+        const details = el('details', 'catalog-frames-details');
+        if (index === 0) details.open = true;
+        const summary = el('summary', 'catalog-frames-summary', `Keyframes (${frameUrls.length})`);
+        const strip = el('div', 'catalog-frame-strip');
+        frameUrls.forEach((url, idx) => {
+          const link = el('a', 'catalog-frame-thumb');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          const thumb = document.createElement('img');
+          thumb.src = url;
+          thumb.alt = `${item.name || 'Capture'} keyframe ${idx + 1}`;
+          thumb.loading = 'lazy';
+          link.append(thumb, el('span', 'catalog-frame-idx', `#${idx + 1}`));
+          strip.appendChild(link);
+        });
+        details.append(summary, strip);
+        card.appendChild(details);
+      }
+
+      if (glbInfo.glbUrl || videoUrl) {
+        const linkRow = el('div', 'catalog-card-links');
+        if (glbInfo.glbUrl) {
+          const actions = el('div', 'catalog-action-group');
+          const viewBtn = el('button', 'catalog-action-btn btn-view-3d', 'View 3D');
+          viewBtn.type = 'button';
+          viewBtn.addEventListener('click', () => {
+            closeCatalog();
+            showLocalScannedEntry(item);
+          });
+          actions.appendChild(viewBtn);
+
+          const upgradeBtn = el(
+            'button',
+            `catalog-action-btn${glbInfo.isReady ? ' is-ready' : ''}`,
+            glbInfo.isBuilding
+              ? 'Building…'
+              : glbInfo.isReady
+                ? '3D Ready'
+                : glbInfo.isFailed
+                  ? 'Retry 3D'
+                  : 'Upgrade 3D'
+          );
+          upgradeBtn.type = 'button';
+          upgradeBtn.disabled = glbInfo.isBuilding || glbInfo.isReady || !item.id;
+          upgradeBtn.addEventListener('click', () => triggerBuild3d(item.id));
+          actions.appendChild(upgradeBtn);
+          linkRow.appendChild(actions);
+        }
+        if (videoUrl) {
+          const vLink = el('a', 'catalog-video-link', 'Source Video ↗');
+          vLink.href = videoUrl;
+          vLink.target = '_blank';
+          vLink.rel = 'noopener noreferrer';
+          linkRow.appendChild(vLink);
+        }
+        card.appendChild(linkRow);
+      }
+
+      return card;
+    }
+
+    function renderCatalogList() {
+      catalogBtn.textContent = catalogItems.length > 0 ? `Catalog (${catalogItems.length})` : 'Catalog';
+      catalogListEl.replaceChildren();
+      if (catalogItems.length === 0) {
+        catalogListEl.appendChild(el('div', 'catalog-empty', 'No captures saved yet. Start a capture from the phone scanner or HUD to populate the catalog.'));
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      catalogItems.forEach((item, idx) => frag.appendChild(renderCatalogCard(item, idx)));
+      catalogListEl.appendChild(frag);
+    }
+
+    async function triggerBuild3d(captureId) {
+      if (!captureId) return;
+      const idx = catalogItems.findIndex((it) => it.id === captureId);
+      if (idx >= 0) {
+        catalogItems[idx] = { ...catalogItems[idx], modelStatus: 'building' };
+        renderCatalogList();
+      }
+      status.textContent = 'Building High-Res 3D…';
+      try {
+        const res = await fetch(`/api/captures/${encodeURIComponent(captureId)}/build-3d`, {
+          method: 'POST',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json().catch(() => null);
+        const nextStatus = data?.entry?.modelStatus || data?.status || 'building';
+        if (idx >= 0) {
+          catalogItems[idx] = {
+            ...catalogItems[idx],
+            ...(data?.entry || {}),
+            modelStatus: nextStatus,
+          };
+          renderCatalogList();
+          if (localOverlayEntry?.id === captureId) {
+            localOverlayEntry = catalogItems[idx];
+            const info = resolveEntryGlbInfo(localOverlayEntry);
+            update3dBanner(
+              localOverlayEntry.name || captureId,
+              info.isReady ? '3D Ready • Drag to rotate' : 'Building High-Res 3D…'
+            );
+            if (info.modelUrl && info.modelUrl !== currentGlbUrl) {
+              loadScannedGlb(info.modelUrl, { preserveCamera: true });
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Viewer Upgrade 3D failed:', err);
+        if (idx >= 0) {
+          catalogItems[idx] = { ...catalogItems[idx], modelStatus: 'failed' };
+          renderCatalogList();
+        }
+        status.textContent = '3D build failed to start';
+      }
+    }
+
+    async function loadCatalog() {
+      catalogMetaEl.textContent = 'Syncing catalog…';
+      try {
+        const res = await fetch('/api/catalog', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const items = Array.isArray(data.items) ? [...data.items] : [];
+        items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        catalogItems = items;
+
+        catalogMetaEl.textContent = `${items.length} ${items.length === 1 ? 'asset' : 'assets'} · ${data.scanners ?? 0} phone · ${data.viewers ?? 0} HUD`;
+        renderCatalogList();
+      } catch (err) {
+        catalogMetaEl.textContent = 'Catalog unavailable';
+        catalogListEl.replaceChildren(el('div', 'catalog-empty', `Failed to load /api/catalog (${err.message}).`));
+      }
+    }
+
+    function sendCmd(action, extra = {}) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'command', action, ...extra }));
+      }
+    }
+
+    document.getElementById('v-toggle-feed').addEventListener('click', (e) => {
+      showFeed = !showFeed;
+      e.currentTarget.textContent = showFeed ? 'Feed: On' : 'Feed: Off';
+      img.classList.toggle('dim', !showFeed || !img.src);
+    });
+    document.getElementById('v-start-cap').addEventListener('click', () => sendCmd('start_capture'));
+    document.getElementById('v-cmd-open-3d').addEventListener('click', () => sendCmd('open_overlay'));
+    document.getElementById('v-cmd-finish').addEventListener('click', () => sendCmd('finish_capture'));
+    document.getElementById('v-cmd-reset').addEventListener('click', () => sendCmd('reset_capture'));
+    document.getElementById('v-cmd-close-3d').addEventListener('click', () => {
+      closeViewerOverlay();
+      sendCmd('close_overlay');
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function connect() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws?role=viewer`);
+      ws.addEventListener('open', () => {
+        status.textContent = 'Connected (0 phones)';
+        dot.className = 'status-dot live';
+        loadCatalog();
+      });
+      ws.addEventListener('message', (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === 'peers') {
+          status.textContent = msg.scanners > 0 ? `Synced (${msg.scanners} phone)` : 'Waiting for phone';
+        } else if (msg.type === 'frame') {
+          img.src = msg.data;
+          img.classList.toggle('dim', !showFeed);
+          empty.classList.add('hidden');
+        } else if (msg.type === 'capture_state') {
+          const active = Boolean(msg.active);
+          ringWrap.classList.toggle('hidden', !active);
+          readout.classList.toggle('hidden', !active);
+          promptEl.classList.toggle('hidden', !active);
+          if (active) {
+            const captureMode = msg.captureMode || 'orbit';
+            const inspectionProfile = msg.inspectionProfile || 'general';
+            const totalSectors = Number.isInteger(msg.totalSectors) && msg.totalSectors > 0
+              ? msg.totalSectors
+              : (captureMode === 'surface' ? 6 : 12);
+            buildRing(captureMode, totalSectors);
+
+            modeBadgeEl.textContent = formatModeProfileBadge(captureMode, inspectionProfile);
+            modeBadgeEl.dataset.profile = inspectionProfile;
+
+            const set = new Set(msg.capturedIndices || []);
+            const complete = (msg.capturePercent || 0) >= 85;
+            for (let i = 0; i < currentTotalSectors; i++) {
+              const seg = document.getElementById(`v-seg-${i}`);
+              if (!seg) continue;
+              if (set.has(i)) seg.setAttribute('stroke', complete ? '#22c55e' : '#38e8ff');
+              else if (i === msg.activeSector) seg.setAttribute('stroke', msg.isBlurry ? '#fbbf24' : '#ffffff');
+              else seg.setAttribute('stroke', 'rgba(148,180,204,0.28)');
+            }
+            pctEl.textContent = `${msg.capturePercent || 0}%`;
+            pctEl.style.color = complete ? '#22c55e' : msg.isBlurry ? '#fbbf24' : '#38e8ff';
+            countEl.textContent = `${set.size} / ${currentTotalSectors} ${captureMode === 'surface' ? 'views' : 'angles'}`;
+            promptEl.textContent = msg.prompt || DEFAULT_PROMPTS[captureMode] || DEFAULT_PROMPTS.orbit;
+          }
+        } else if (msg.type === 'overlay_state') {
+          if (msg.active) {
+            phoneOverlayActive = true;
+            localOverlayEntry = null;
+            overlayActive = true;
+            controls.enabled = false;
+            canvas.classList.add('active');
+            canvas.classList.remove('interactive');
+            if (msg.glbUrl) {
+              built.root.visible = false;
+              scannedGroup.visible = true;
+              update3dBanner(msg.entryName || 'Scanned 3D', 'Mirrored 3D');
+              if (msg.glbUrl !== currentGlbUrl && msg.glbUrl !== loadingGlbUrl) {
+                loadScannedGlb(msg.glbUrl, { preserveCamera: true });
+              }
+            } else {
+              built.root.visible = true;
+              scannedGroup.visible = false;
+              viewer3dBanner.classList.add('hidden');
+              explodeTarget = typeof msg.explodeTarget === 'number' ? msg.explodeTarget : 1;
+            }
+            if (Array.isArray(msg.camPos) && msg.camPos.length === 3) {
+              camera.position.set(msg.camPos[0], msg.camPos[1], msg.camPos[2]);
+            }
+          } else if (phoneOverlayActive) {
+            phoneOverlayActive = false;
+            if (!localOverlayEntry) {
+              overlayActive = false;
+              canvas.classList.remove('active', 'interactive');
+              viewer3dBanner.classList.add('hidden');
+            }
+          }
+        } else if (msg.type === 'model_status') {
+          const id = msg.entry?.id || msg.id || msg.captureId;
+          const nextStatus = msg.status || msg.modelStatus || msg.entry?.modelStatus || null;
+          if (id) {
+            const idx = catalogItems.findIndex((it) => it.id === id);
+            if (idx >= 0) {
+              const patched = {
+                ...catalogItems[idx],
+                ...(msg.entry || {}),
+                id,
+              };
+              if (nextStatus) patched.modelStatus = nextStatus;
+              if (msg.modelGlbUrl) patched.modelGlbUrl = msg.modelGlbUrl;
+              if (msg.previewGlbUrl) patched.previewGlbUrl = msg.previewGlbUrl;
+              if (typeof msg.confirmed === 'boolean') patched.confirmed = msg.confirmed;
+              catalogItems[idx] = patched;
+              renderCatalogList();
+
+              if (localOverlayEntry?.id === id) {
+                localOverlayEntry = patched;
+                const info = resolveEntryGlbInfo(patched);
+                update3dBanner(
+                  patched.name || id,
+                  info.isBuilding
+                    ? 'Building High-Res 3D…'
+                    : info.isReady
+                      ? '3D Ready • Drag to rotate'
+                      : 'Preview 3D • Drag to rotate'
+                );
+                if ((nextStatus === 'ready' || info.modelUrl) && info.modelUrl && info.modelUrl !== currentGlbUrl) {
+                  loadScannedGlb(info.modelUrl, { preserveCamera: true });
+                }
+              }
+              if (nextStatus === 'ready') {
+                status.textContent = `3D Ready: ${patched.name || id}`;
+              } else if (nextStatus === 'building') {
+                status.textContent = `Building 3D: ${patched.name || id}…`;
+              }
+            } else {
+              loadCatalog();
+            }
+          }
+        } else if (msg.type === 'capture_saved') {
+          status.textContent = `Saved: ${msg.entry?.name} (${msg.entry?.capturePercent}%)`;
+          loadCatalog();
+        }
+      });
+      ws.addEventListener('close', () => {
+        status.textContent = 'Reconnecting…';
+        dot.className = 'status-dot';
+        setTimeout(connect, 2000);
+      });
+    }
+    connect();
+  </script>
+</body>
+</html>

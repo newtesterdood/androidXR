@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Model Gallery — XR Spatial Scanner</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b12;
+      --panel: #101725;
+      --panel-hover: #151f31;
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #eef4ff;
+      --muted: #8fa3bf;
+      --accent: #38e2ff;
+      --accent-soft: rgba(56, 226, 255, 0.15);
+      --ok: #38d996;
+      --warn: #fbbf24;
+      --danger: #f87171;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% 0%, #101d32 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 24px;
+      background: rgba(7, 11, 18, 0.84);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn, .filter-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+
+    .btn:hover, .filter-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #03131b;
+    }
+
+    .btn-primary:hover {
+      background: #6cebff;
+      border-color: #6cebff;
+    }
+
+    .filter-btn[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .count-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+      gap: 18px;
+    }
+
+    article.card {
+      container-type: inline-size;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      transition: border-color 160ms ease, transform 160ms ease, background 160ms ease;
+    }
+
+    article.card:hover {
+      border-color: rgba(56, 226, 255, 0.45);
+      background: var(--panel-hover);
+      transform: translateY(-2px);
+    }
+
+    article.card > img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      display: block;
+      background: #05080f;
+      border-bottom: 1px solid var(--border);
+    }
+
+    article.card > .media {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 45%, #162640, #070b12);
+      border-bottom: 1px solid var(--border);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 0.02em;
+    }
+
+    article.card > header {
+      padding: 14px 16px 6px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    article.card > header h2 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      justify-content: flex-end;
+    }
+
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .badge.hd {
+      background: rgba(56, 217, 150, 0.14);
+      border-color: rgba(56, 217, 150, 0.45);
+      color: var(--ok);
+    }
+
+    .badge.preview {
+      background: var(--accent-soft);
+      border-color: rgba(56, 226, 255, 0.45);
+      color: var(--accent);
+    }
+
+    .badge.corrosion {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: var(--warn);
+    }
+
+    .badge.road {
+      background: rgba(248, 113, 113, 0.14);
+      border-color: rgba(248, 113, 113, 0.45);
+      color: var(--danger);
+    }
+
+    article.card > p {
+      margin: 0;
+      padding: 0 16px 12px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    article.card > footer {
+      padding: 12px 16px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    article.card > footer .btn {
+      padding: 7px 12px;
+      font-size: 0.8rem;
+    }
+
+    dialog.inspector {
+      width: min(960px, calc(100vw - 24px));
+      max-width: 100%;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: #0a101b;
+      color: var(--text);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+    }
+
+    dialog.inspector::backdrop {
+      background: rgba(3, 6, 12, 0.78);
+      backdrop-filter: blur(5px);
+    }
+
+    .inspector-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .inspector-head h2 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+
+    .inspector-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .inspector-stage {
+      position: relative;
+      width: 100%;
+      height: min(64dvh, 520px);
+      background: radial-gradient(circle at 50% 45%, #121e33 0%, #060a11 78%);
+    }
+
+    #inspector-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .inspector-status {
+      position: absolute;
+      inset: 12px auto auto 14px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(7, 11, 18, 0.76);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .inspector-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px 16px;
+      border-top: 1px solid var(--border);
+      background: #0d1422;
+    }
+
+    .explode-control {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .explode-control[hidden] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>3D Model Gallery</h1>
+      <p>Interactive WebGL inspector for captured cutouts, surface reliefs, and procedural assemblies</p>
+    </div>
+    <nav class="nav-links" aria-label="Workspace navigation">
+      <a class="btn" href="/scanner-app/">Phone Scanner</a>
+      <a class="btn" href="/scanner-app/viewer.html">Aura HUD Viewer</a>
+      <a class="btn" href="/DecompositionVision/dualsense-preview/">DualSense Exploded</a>
+      <button id="btn-refresh" class="btn" type="button">Refresh</button>
+    </nav>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <div class="filters" role="group" aria-label="Filter models">
+        <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">All Models</button>
+        <button class="filter-btn" type="button" data-filter="user" aria-pressed="false">Your Captures</button>
+        <button class="filter-btn" type="button" data-filter="benchmark" aria-pressed="false">Benchmarks &amp; Surfaces</button>
+        <button class="filter-btn" type="button" data-filter="procedural" aria-pressed="false">Procedural Assemblies</button>
+      </div>
+      <span id="gallery-count" class="count-label">Loading models…</span>
+    </div>
+
+    <section id="gallery-grid" class="gallery-grid" aria-live="polite"></section>
+  </main>
+
+  <dialog id="inspector-dialog" class="inspector" closedby="any" aria-labelledby="inspector-title">
+    <div class="inspector-head">
+      <div>
+        <h2 id="inspector-title">3D Inspector</h2>
+        <div id="inspector-sub" class="inspector-sub">Drag to orbit · Scroll / pinch to zoom</div>
+      </div>
+      <button id="btn-close-inspector" class="btn" type="button" aria-label="Close 3D inspector">Close</button>
+    </div>
+    <div class="inspector-stage">
+      <canvas id="inspector-canvas"></canvas>
+      <div id="inspector-status" class="inspector-status">Ready</div>
+    </div>
+    <div class="inspector-controls">
+      <label id="explode-wrap" class="explode-control" hidden>
+        <span>Explode</span>
+        <input id="explode-slider" type="range" min="0" max="1" step="0.01" value="0.65" />
+      </label>
+      <div class="nav-links">
+        <button id="btn-reset-view" class="btn" type="button">Reset Camera</button>
+        <a id="btn-download-glb" class="btn" href="#" download hidden>Download .GLB</a>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { createDualSenseModel, applyExplodeFactor } from '../DecompositionVision/dualsense-preview/dualsense-model.js';
+
+    const gridEl = document.getElementById('gallery-grid');
+    const countEl = document.getElementById('gallery-count');
+    const dialog = document.getElementById('inspector-dialog');
+    const titleEl = document.getElementById('inspector-title');
+    const subEl = document.getElementById('inspector-sub');
+    const statusEl = document.getElementById('inspector-status');
+    const canvas = document.getElementById('inspector-canvas');
+    const explodeWrap = document.getElementById('explode-wrap');
+    const explodeSlider = document.getElementById('explode-slider');
+    const downloadBtn = document.getElementById('btn-download-glb');
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
+
+    document.getElementById('btn-close-inspector').addEventListener('click', () => dialog.close());
+
+    let currentFilter = 'all';
+    let allModels = [];
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const camera = new THREE.PerspectiveCamera(42, 16 / 10, 0.05, 80);
+    camera.position.set(0, 0.25, 2.8);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(2.5, 3.2, 4.0);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.65);
+    rimLight.position.set(-3.0, -1.5, -2.5);
+    scene.add(rimLight);
+
+    const loader = new GLTFLoader();
+    let activeRoot = null;
+    let dualSenseParts = [];
+    let rafId = 0;
+
+    function disposeActiveRoot() {
+      if (!activeRoot) return;
+      scene.remove(activeRoot);
+      activeRoot.traverse((node) => {
+        if (node.geometry) node.geometry.dispose();
+        if (node.material) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const mat of mats) {
+            if (mat.map) mat.map.dispose();
+            mat.dispose();
+          }
+        }
+      });
+      activeRoot = null;
+      dualSenseParts = [];
+    }
+
+    function fitCameraToObject(obj, mult = 1.65, iso = false) {
+      const box = new THREE.Box3().setFromObject(obj);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      obj.position.sub(center);
+      const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+      const dist = (maxDim * mult) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      if (iso) {
+        camera.position.set(0.75 * dist, 0.42 * dist, 0.85 * dist);
+      } else {
+        camera.position.set(0.32 * dist, 0.16 * dist, dist);
+      }
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+
+    function resizeRenderer() {
+      const w = canvas.clientWidth || 800;
+      const h = canvas.clientHeight || 480;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+
+    function tick() {
+      if (!dialog.open) {
+        rafId = 0;
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    explodeSlider.addEventListener('input', () => {
+      applyExplodeFactor(dualSenseParts, parseFloat(explodeSlider.value));
+    });
+
+    document.getElementById('btn-reset-view').addEventListener('click', () => {
+      if (activeRoot) fitCameraToObject(activeRoot, dualSenseParts.length ? 1.85 : 1.65, dualSenseParts.length > 0);
+    });
+
+    dialog.addEventListener('close', () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+    });
+
+    window.addEventListener('resize', () => {
+      if (dialog.open) resizeRenderer();
+    });
+
+    async function openInspector(model) {
+      disposeActiveRoot();
+      titleEl.textContent = model.name;
+      subEl.textContent = model.subtitle;
+      statusEl.textContent = 'Loading 3D geometry…';
+      explodeWrap.hidden = !model.procedural;
+
+      if (model.glbUrl) {
+        downloadBtn.hidden = false;
+        downloadBtn.href = model.glbUrl;
+        downloadBtn.download = `${model.id}.glb`;
+      } else {
+        downloadBtn.hidden = true;
+      }
+
+      if (!dialog.open) dialog.showModal();
+      resizeRenderer();
+      if (!rafId) tick();
+
+      if (model.procedural) {
+        const built = createDualSenseModel();
+        activeRoot = built.root;
+        dualSenseParts = built.parts || [];
+        scene.add(activeRoot);
+        explodeSlider.value = '0.75';
+        applyExplodeFactor(dualSenseParts, 0.75);
+        fitCameraToObject(activeRoot, 1.85, true);
+        statusEl.textContent = `${dualSenseParts.length} interactive parts · drag to orbit`;
+        return;
+      }
+
+      try {
+        const gltf = await loader.loadAsync(`${model.glbUrl}?t=${Date.now()}`);
+        activeRoot = gltf.scene;
+        scene.add(activeRoot);
+        fitCameraToObject(activeRoot, 1.6);
+        statusEl.textContent = `${model.tierLabel} · drag to orbit`;
+      } catch (err) {
+        statusEl.textContent = `Load error: ${err?.message || err}`;
+      }
+    }
+
+    async function triggerUpgrade(model, btn) {
+      btn.disabled = true;
+      btn.textContent = 'Upgrading…';
+      try {
+        const res = await fetch(`/api/captures/${encodeURIComponent(model.id)}/build-3d`, { method: 'POST' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 500));
+          const catRes = await fetch('/api/catalog', { cache: 'no-store' });
+          const data = await catRes.json();
+          const fresh = (data.items || []).find((x) => x.id === model.id);
+          if (fresh && fresh.model3dStatus === 'ready') {
+            await loadCatalog();
+            return;
+          }
+          if (fresh && fresh.model3dStatus === 'failed') {
+            throw new Error(fresh.model3dError || 'Build failed');
+          }
+        }
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Retry HD';
+        console.error(err);
+      }
+    }
+
+    function renderGrid() {
+      const visible = allModels.filter((m) => currentFilter === 'all' || m.category === currentFilter);
+      countEl.textContent = `Showing ${visible.length} of ${allModels.length} 3D models`;
+      gridEl.replaceChildren();
+
+      for (const m of visible) {
+        const card = document.createElement('article');
+        card.className = 'card';
+
+        if (m.thumbUrl) {
+          const img = document.createElement('img');
+          img.src = m.thumbUrl;
+          img.alt = `${m.name} preview`;
+          img.loading = 'lazy';
+          card.appendChild(img);
+        } else {
+          const media = document.createElement('div');
+          media.className = 'media';
+          media.textContent = '13-Part Exploded Assembly';
+          card.appendChild(media);
+        }
+
+        const header = document.createElement('header');
+        const h2 = document.createElement('h2');
+        h2.textContent = m.name;
+        header.appendChild(h2);
+
+        const badges = document.createElement('div');
+        badges.className = 'badges';
+        const tierBadge = document.createElement('span');
+        tierBadge.className = `badge ${m.isHd ? 'hd' : 'preview'}`;
+        tierBadge.textContent = m.tierLabel;
+        badges.appendChild(tierBadge);
+
+        if (m.profile && m.profile !== 'general') {
+          const profBadge = document.createElement('span');
+          profBadge.className = `badge ${m.profile === 'corrosion' ? 'corrosion' : 'road'}`;
+          profBadge.textContent = m.profile === 'corrosion' ? 'Corrosion' : 'Road Damage';
+          badges.appendChild(profBadge);
+        }
+        header.appendChild(badges);
+        card.appendChild(header);
+
+        const desc = document.createElement('p');
+        desc.textContent = m.summary;
+        card.appendChild(desc);
+
+        const footer = document.createElement('footer');
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = 'btn btn-primary';
+        viewBtn.textContent = 'Inspect 3D';
+        viewBtn.addEventListener('click', () => openInspector(m));
+        footer.appendChild(viewBtn);
+
+        if (!m.procedural && !m.isHd) {
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.className = 'btn';
+          upBtn.textContent = 'Upgrade HD';
+          upBtn.addEventListener('click', () => triggerUpgrade(m, upBtn));
+          footer.appendChild(upBtn);
+        }
+
+        if (m.glbUrl) {
+          const dl = document.createElement('a');
+          dl.className = 'btn';
+          dl.href = m.glbUrl;
+          dl.download = `${m.id}.glb`;
+          dl.textContent = '.GLB';
+          footer.appendChild(dl);
+        }
+
+        card.appendChild(footer);
+        gridEl.appendChild(card);
+      }
+    }
+
+    async function loadCatalog() {
+      const proceduralEntry = {
+        id: 'dualsense-cfi-zct1w',
+        name: 'PS5 DualSense (CFI-ZCT1W)',
+        category: 'procedural',
+        procedural: true,
+        isHd: true,
+        tierLabel: 'Procedural 3D',
+        profile: 'general',
+        glbUrl: null,
+        thumbUrl: null,
+        subtitle: '13-part procedural Three.js exploded assembly',
+        summary: 'Procedural exploded model with 13 named internal/external components and live explode slider.',
+      };
+
+      const res = await fetch('/api/catalog', { cache: 'no-store' });
+      const data = await res.json();
+      const items = (data.items || [])
+        .filter((i) => i.modelGlbUrl || i.previewGlbUrl)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        .map((item) => {
+          const isBenchmark = item.rawLabel === 'test-media';
+          const isHd = Boolean(item.modelGlbUrl);
+          const sharpest = item.sharpestFrame
+            ? `/server/catalog/${item.id}/${item.sharpestFrame}`
+            : item.frameUrls?.[0] || null;
+          const thumbUrl = item.overlayUrl || sharpest;
+          const kfCount = item.frameCount || item.frames?.length || 0;
+          const cropCount = item.crops?.length || 0;
+          const grade = item.analysis?.grade ? ` · ${item.analysis.grade}` : '';
+          return {
+            id: item.id,
+            name: item.name,
+            category: isBenchmark ? 'benchmark' : 'user',
+            procedural: false,
+            isHd,
+            tierLabel: isHd ? 'HD 3D' : 'Preview 3D',
+            profile: item.inspectionProfile || 'general',
+            glbUrl: item.modelGlbUrl || item.previewGlbUrl,
+            thumbUrl,
+            subtitle: `${item.captureMode || 'rotate'} · ${kfCount} keyframes · ${cropCount} ID crops${grade}`,
+            summary: `${kfCount} keyframes · ${cropCount} ID crops${grade} · ID: ${item.id}`,
+          };
+        });
+
+      allModels = [proceduralEntry, ...items];
+      renderGrid();
+    }
+
+    for (const btn of document.querySelectorAll('.filter-btn')) {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.dataset.filter;
+        for (const other of document.querySelectorAll('.filter-btn')) {
+          other.setAttribute('aria-pressed', String(other === btn));
+        }
+        renderGrid();
+      });
+    }
+
+    document.getElementById('btn-refresh').addEventListener('click', loadCatalog);
+    loadCatalog();
+  </script>
+</body>
+</html>

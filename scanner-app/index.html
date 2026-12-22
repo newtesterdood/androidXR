@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>XR Object Scanner — Live Detection &amp; Exploded 3D Overlay</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="mode-scanning">
+  <div id="app">
+    <video id="camera-video" playsinline autoplay muted></video>
+    <div id="camera-fallback" class="camera-fallback">
+      <div class="fallback-grid"></div>
+      <div class="fallback-hint">
+        <p class="fallback-title">Ready to Scan in 3D</p>
+        <ol class="fallback-steps">
+          <li><strong>Start Camera</strong> to scan live objects, or tap <strong>Barcode</strong> for exact product &amp; manual lookup.</li>
+          <li>Tap the center <strong>3D Capture</strong> shutter to record an object or surface and build a 3D model.</li>
+          <li>Tap any detected box (or <strong>Demo</strong>) to open 3D, then turn on <strong>Hands</strong> to pinch &amp; hold parts in space.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div id="bbox-layer" aria-label="Detected object bounding boxes"></div>
+
+    <canvas id="three-canvas"></canvas>
+
+    <svg id="leader-svg" aria-hidden="true"></svg>
+    <div id="labels-layer" aria-label="Closest component labels"></div>
+
+    <div id="hand-cursor" class="hand-cursor hidden" aria-hidden="true">
+      <span class="hand-cursor-ring"></span>
+      <span id="hand-cursor-tag" class="hand-cursor-tag">Pinch to hold</span>
+    </div>
+
+    <header class="hud-top">
+      <div class="hud-left">
+        <div class="brand-pill">
+          <span class="status-dot" id="status-dot"></span>
+          <span class="brand-title">XR Object Scanner</span>
+          <span class="status-text" id="status-text">Idle</span>
+        </div>
+        <span id="tier-badge" class="tier-badge tier-offline" title="Connection topology">Phone Only</span>
+      </div>
+      <div class="top-actions">
+        <button id="btn-help" class="glass-btn icon-btn" type="button" aria-label="How to use XR Object Scanner" title="Quick Guide">?</button>
+        <button id="btn-settings" class="glass-btn icon-btn" type="button" commandfor="settings-popover" command="toggle-popover" aria-label="Scanner Settings" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <div id="settings-popover" popover class="settings-popover" aria-label="Scanner Settings">
+      <div class="settings-head">
+        <span class="settings-title">Scanner Settings</span>
+        <button id="btn-settings-close" class="link-btn" type="button" commandfor="settings-popover" command="hide-popover">Done</button>
+      </div>
+      <div class="settings-group">
+        <span class="settings-label">Record Resolution</span>
+        <div id="settings-record-res" class="seg-group" role="group" aria-label="Record Resolution">
+          <button type="button" class="seg-opt" data-record-res="720p">720p</button>
+          <button type="button" class="seg-opt active" data-record-res="1080p">1080p</button>
+          <button type="button" class="seg-opt" data-record-res="4K">4K</button>
+        </div>
+        <span id="settings-actual-res" class="settings-meta">Negotiated: Camera off</span>
+      </div>
+      <div class="settings-group">
+        <span class="settings-label">Detect Resolution</span>
+        <div id="settings-detect-res" class="seg-group" role="group" aria-label="Detect Resolution">
+          <button type="button" class="seg-opt" data-detect-res="480">480px</button>
+          <button type="button" class="seg-opt" data-detect-res="640">640px</button>
+          <button type="button" class="seg-opt active" data-detect-res="720">720px</button>
+          <button type="button" class="seg-opt" data-detect-res="1080">1080px</button>
+        </div>
+      </div>
+      <div class="settings-foot">
+        <span id="settings-queue-status" class="settings-meta">Offline queue: 0 pending</span>
+      </div>
+    </div>
+
+    <div id="gesture-pill" class="gesture-pill hidden" aria-live="polite">
+      <span class="gesture-emoji" id="gesture-emoji">✋</span>
+      <span id="gesture-label">Open Palm</span>
+      <span class="gesture-action" id="gesture-action"></span>
+    </div>
+
+    <aside id="barcode-card" class="barcode-card hidden" aria-live="polite" aria-label="Barcode product lookup">
+      <div class="barcode-head">
+        <div class="barcode-title-group">
+          <span id="barcode-source-badge" class="barcode-badge">Barcode</span>
+          <span id="barcode-code-text" class="barcode-code">Point camera at barcode / QR</span>
+        </div>
+        <button id="btn-barcode-close" class="link-btn" type="button">Close</button>
+      </div>
+      <div id="barcode-body" class="barcode-body hidden">
+        <h2 id="barcode-product-title" class="barcode-product-title"></h2>
+        <p id="barcode-product-meta" class="barcode-product-meta"></p>
+        <div class="barcode-actions">
+          <button id="btn-barcode-open-3d" class="glass-btn btn-primary hidden" type="button">Open 3D Model</button>
+          <button id="btn-barcode-capture" class="glass-btn btn-accent" type="button">Capture 3D as Product</button>
+          <a id="btn-barcode-manual" class="glass-btn" href="#" target="_blank" rel="noopener noreferrer">Find Manual ↗</a>
+          <button id="btn-barcode-rescan" class="glass-btn" type="button">Rescan</button>
+        </div>
+      </div>
+      <form id="barcode-manual-form" class="barcode-manual-form">
+        <input id="barcode-manual-input" class="text-input barcode-input" type="text" inputmode="text" placeholder="Or enter UPC / EAN / ISBN / URL…" autocomplete="off" />
+        <button id="btn-barcode-lookup" class="glass-btn btn-primary" type="submit">Lookup</button>
+      </form>
+    </aside>
+
+    <div id="capture-layer" class="capture-layer hidden" aria-label="Live segmented 3D capture overlay">
+      <canvas id="seg-canvas" class="seg-canvas" aria-label="Tap object to lock segmentation target"></canvas>
+      <div class="capture-hud-top">
+        <div class="capture-readout-pill">
+          <span id="capture-pct" class="capture-pct">0%</span>
+          <span id="capture-count" class="capture-count">0 / 12 views</span>
+          <span id="capture-rec-badge" class="rec-badge hidden"><span class="rec-dot"></span>REC <span id="capture-rec-time">00:00</span></span>
+        </div>
+        <div id="capture-progress-strip" class="capture-progress-strip" aria-hidden="true"></div>
+        <div id="capture-prompt" class="capture-prompt-pill" aria-live="polite">Step 1: Aim at object &amp; tap it to lock outline</div>
+        <div class="capture-legend" aria-hidden="true">
+          <span><i class="dot-cyan"></i>Scanning</span>
+          <span><i class="dot-amber"></i>Hold still</span>
+          <span><i class="dot-green"></i>View saved</span>
+        </div>
+        <div id="seg-controls" class="seg-controls">
+          <span id="seg-hint" class="seg-hint">Auto-segmenting target • Tap object to re-aim</span>
+          <span id="seg-metric-chip" class="seg-metric-chip hidden"></span>
+          <button id="btn-clear-mask" class="glass-btn btn-mini hidden" type="button">Center Lock</button>
+        </div>
+      </div>
+
+      <div id="seg-target-dot" class="seg-target-dot" aria-hidden="true"></div>
+    </div>
+
+    <div id="register-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="register-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="register-title">Register Object</h2>
+          <button id="btn-register-cancel" class="link-btn" type="button">Cancel</button>
+        </div>
+        <div class="modal-preview">
+          <img id="register-thumb" alt="Captured object preview" />
+          <div class="modal-meta">
+            <span class="meta-label">Detector hint</span>
+            <span id="register-hint" class="meta-value">Unknown</span>
+          </div>
+        </div>
+        <label class="field-label" for="register-name">Object name</label>
+        <input id="register-name" class="text-input" type="text" placeholder="e.g. PS5 DualSense Controller" maxlength="60" autocomplete="off" />
+        <label class="field-label" for="register-model">3D Overlay (optional)</label>
+        <select id="register-model" class="text-input">
+          <option value="">None (registered label only)</option>
+          <option value="dualsense">DualSense CFI-ZCT1W — Exploded 3D</option>
+        </select>
+        <div class="modal-actions">
+          <button id="btn-register-capture" class="glass-btn btn-accent" type="button">Start 3D Capture</button>
+          <button id="btn-register-save" class="glass-btn btn-primary" type="button">Register Object</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="capture-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="capture-summary-title">
+      <div class="modal-card capture-summary-card">
+        <div class="modal-head">
+          <h2 id="capture-summary-title">Capture Summary</h2>
+          <button id="btn-capture-summary-cancel" class="link-btn" type="button">Back</button>
+        </div>
+        <div class="capture-summary-stat">
+          <span id="capture-summary-coverage" class="capture-summary-coverage">0% • 0 / 12 angles</span>
+          <div id="capture-summary-video" class="capture-summary-video hidden"></div>
+        </div>
+        <div id="capture-thumbs" class="capture-thumbs" aria-label="Captured keyframe thumbnails"></div>
+        <label class="field-label" for="capture-name">Object name</label>
+        <input id="capture-name" class="text-input" type="text" placeholder="e.g. PS5 DualSense Controller" maxlength="60" autocomplete="off" />
+        <label class="field-label" for="capture-model">3D Overlay (optional)</label>
+        <select id="capture-model" class="text-input">
+          <option value="">None (scanned exterior)</option>
+          <option value="dualsense">DualSense CFI-ZCT1W — Exploded 3D</option>
+        </select>
+        <p id="capture-save-status" class="capture-save-status hidden" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button id="btn-capture-save" class="glass-btn btn-primary" type="button">Save to Registry</button>
+        </div>
+      </div>
+    </div>
+
+    <aside id="part-info" class="part-info hidden" aria-live="polite">
+      <div class="part-info-head">
+        <span class="part-category" id="part-category">Component</span>
+        <button id="btn-reset-part" class="link-btn" type="button">Reset</button>
+      </div>
+      <h2 id="part-name">Component Name</h2>
+      <p id="part-role">Description</p>
+      <a
+        id="manual-link"
+        class="manual-link"
+        href="https://www.playstation.com/en-us/support/hardware/dualsense-controller-support/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Open Official Manual ↗</a>
+    </aside>
+
+    <div id="scan-dock" class="thumb-deck">
+      <div class="thumb-chips" role="toolbar" aria-label="Scanner tools">
+        <button id="btn-scan-toggle" class="chip-btn" type="button" disabled>Pause Scan</button>
+        <button id="btn-gestures" class="chip-btn" type="button" disabled>Hands: Off</button>
+        <button id="btn-demo-box" class="chip-btn" type="button">Demo</button>
+        <a class="chip-btn" href="./gallery.html">Gallery ↗</a>
+      </div>
+      <div class="thumb-primary-row">
+        <button id="btn-camera" class="thumb-side-btn btn-primary" type="button">Start Camera</button>
+        <button id="btn-capture-3d" class="capture-shutter-btn" type="button" aria-label="Capture 3D">
+          <span class="shutter-ring" aria-hidden="true">
+            <span class="shutter-core">3D</span>
+          </span>
+          <span class="shutter-caption">Capture</span>
+        </button>
+        <button id="btn-barcode" class="thumb-side-btn" type="button">Barcode</button>
+      </div>
+      <span class="dock-hint" id="scan-hint">Tap a box to inspect or hit Capture</span>
+    </div>
+
+    <div id="capture-dock" class="thumb-deck hidden">
+      <div class="capture-thumb-modes">
+        <div id="capture-mode-bar" class="capture-pill-bar" role="group" aria-label="Capture Mode">
+          <button type="button" class="pill-opt active" data-capture-mode="orbit">Orbit 360°</button>
+          <button type="button" class="pill-opt" data-capture-mode="rotate">Rotate Object</button>
+          <button type="button" class="pill-opt" data-capture-mode="surface">Surface</button>
+        </div>
+        <div id="inspection-profile-bar" class="capture-pill-bar sub-bar hidden" role="group" aria-label="Inspection Profile">
+          <button type="button" class="pill-opt active" data-inspection-profile="general">General</button>
+          <button type="button" class="pill-opt" data-inspection-profile="corrosion">Corrosion</button>
+          <button type="button" class="pill-opt" data-inspection-profile="road_damage">Road / Crack</button>
+        </div>
+      </div>
+      <div class="thumb-primary-row capture-action-row">
+        <button id="btn-capture-cancel" class="thumb-side-btn" type="button">Cancel</button>
+        <button id="btn-capture-finish" class="thumb-hero-btn btn-primary" type="button" disabled>Finish &amp; Build</button>
+        <button id="btn-capture-reset" class="thumb-side-btn" type="button">Reset</button>
+      </div>
+    </div>
+
+    <div id="overlay-dock" class="thumb-deck hidden">
+      <div id="overlay-guide-pill" class="overlay-guide-pill" aria-live="polite">
+        Drag to orbit · Pinch to zoom · Tap part to inspect
+      </div>
+      <div id="overlay-dualsense-controls" class="overlay-controls">
+        <button id="btn-explode-toggle" class="glass-btn btn-primary" type="button">Assemble</button>
+        <label class="slider-wrap" for="explode-slider">
+          <span class="slider-label">Explode</span>
+          <input id="explode-slider" type="range" min="0" max="100" value="100" />
+          <span class="slider-value" id="explode-value">100%</span>
+        </label>
+      </div>
+      <div id="overlay-scanned-controls" class="overlay-controls hidden">
+        <span id="scanned-status-badge" class="model-status-badge status-preview">Preview 3D</span>
+        <button id="btn-confirm-capture" class="glass-btn btn-primary" type="button">Confirm ✓</button>
+        <button id="btn-upgrade-3d" class="glass-btn btn-accent" type="button">Upgrade HD</button>
+        <button id="btn-retake-capture" class="glass-btn" type="button">Retake</button>
+      </div>
+      <div class="overlay-close-row">
+        <button id="btn-overlay-hands" class="glass-btn" type="button" disabled>Hands: Off</button>
+        <button id="btn-reset-pose" class="glass-btn" type="button">Reset Pose</button>
+        <button id="btn-close-overlay" class="glass-btn btn-close-3d hidden" type="button">Close 3D</button>
+      </div>
+    </div>
+
+    <dialog id="help-dialog" class="help-dialog" closedby="any" aria-labelledby="help-title">
+      <div class="help-sheet">
+        <div class="help-head">
+          <div>
+            <h2 id="help-title">Quick Guide</h2>
+            <p class="help-sub">One-handed XR scanning, 3D capture &amp; hand controls</p>
+          </div>
+          <button id="btn-help-close" class="glass-btn" type="button" aria-label="Close guide">Done</button>
+        </div>
+        <div class="help-body">
+          <section class="help-section" data-help-mode="scanning">
+            <h3>1. Live Scan &amp; Barcode Lookup</h3>
+            <ul>
+              <li><strong>Start Camera</strong> to detect objects in real time. Tap any white box to register it, or tap a glowing cyan box to open its 3D model.</li>
+              <li><strong>Barcode:</strong> Tap <em>Barcode</em> to scan any UPC, EAN, ISBN, or QR code for deterministic product details &amp; official manuals — or type a code manually.</li>
+            </ul>
+          </section>
+          <section class="help-section" data-help-mode="capture">
+            <h3>2. Capturing a 3D Model</h3>
+            <ul>
+              <li><strong>Rotate Object (handheld):</strong> Hold the item up, tap it to lock the glowing outline (hands are filtered out automatically), and slowly turn all sides until the progress bar turns green.</li>
+              <li><strong>Orbit 360°:</strong> Set the object on a surface and walk slowly around it keeping it centered.</li>
+              <li><strong>Surface (Corrosion / Road):</strong> Pick <em>Corrosion</em> or <em>Road / Crack</em>, tap the surface to lock it, then pan slowly left ↔ right.</li>
+              <li><strong>Outline colors:</strong> <em>Cyan</em> = tracking, <em>Amber</em> = hold steady (motion blur), <em>Green</em> = new angle saved. Tap <strong>Finish &amp; Build</strong> once at least 2 views are saved.</li>
+            </ul>
+          </section>
+          <section class="help-section" data-help-mode="overlay">
+            <h3>3. 3D Overlay &amp; Spatial Hand Grab</h3>
+            <ul>
+              <li><strong>Touch:</strong> Drag to orbit, pinch to zoom, tap DualSense parts to inspect specs &amp; manuals.</li>
+              <li><strong>Pinch (Thumb + Index):</strong> With <em>Hands: On</em>, hover over a DualSense part or 3D model and pinch to grab &amp; move it in 3D space (move hand closer/farther for depth).</li>
+              <li><strong>Closed Fist + drag:</strong> Rotate the 3D model in place.</li>
+              <li><strong>Two-Hand Pinch:</strong> Spread or pinch both hands to scale and roll the model.</li>
+              <li><strong>Quick Gestures:</strong> ✋ Open Palm = Explode · ✌️ Victory = Reset Pose · 👎 Thumb Down = Close 3D.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </dialog>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
